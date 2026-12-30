@@ -313,13 +313,10 @@ fn (mut app App) array_init(c CompositeLit) {
 						if have_len {
 							diff := len_val.int() - c.elts.len
 							if diff > 0 {
+								zero_lit := go2v_zero_literal_for_v_type(elt_name)
 								for _ in 0 .. diff {
 									app.gen(',')
-									match elt_name {
-										'isize', 'usize' { app.gen('0') }
-										'string' { app.gen("''") }
-										else { app.gen('unknown element type??') }
-									}
+									app.gen(zero_lit)
 								}
 							}
 						}
@@ -333,7 +330,8 @@ fn (mut app App) array_init(c CompositeLit) {
 							if kv.key is BasicLit {
 								key_lit := kv.key as BasicLit
 								mut key_val := 0
-								if key_lit.value.starts_with('0x') {
+								if key_lit.value.starts_with('0x')
+									|| key_lit.value.starts_with('0X') {
 									key_val = int(key_lit.value[2..].parse_int(16, 32) or { 0 })
 								} else {
 									key_val = key_lit.value.int()
@@ -402,7 +400,8 @@ fn (mut app App) array_init(c CompositeLit) {
 							// Struct type - use empty struct literal
 							app.gen(' else { ${elt_name}{} }}}')
 						} else {
-							app.gen(' else { 0 }}}')
+							zero_lit := go2v_zero_literal_for_v_type(elt_name)
+							app.gen(' else { ${zero_lit} }}}')
 						}
 						// Don't add '!' for sparse init - size is already specified via {init:}
 						is_fixed = false
@@ -446,6 +445,14 @@ fn (mut app App) map_init(node CompositeLit) {
 			// Check if map value type is an array - generate array literal
 			if map_typ.val is ArrayType {
 				arr_typ := map_typ.val as ArrayType
+				mut cast_first_elt := ''
+				if arr_typ.len is InvalidExpr && arr_typ.elt is Ident {
+					v_elt := go2v_type((arr_typ.elt as Ident).name)
+					if v_elt in ['isize', 'usize', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32',
+						'u64', 'f32', 'f64'] {
+						cast_first_elt = v_elt
+					}
+				}
 				app.gen('[')
 				for i, e in comp.elts {
 					if i > 0 {
@@ -474,6 +481,10 @@ fn (mut app App) map_init(node CompositeLit) {
 							app.expr(field)
 						}
 						app.gen('}')
+					} else if i == 0 && cast_first_elt != '' {
+						app.gen('${cast_first_elt}(')
+						app.expr(e)
+						app.gen(')')
 					} else {
 						app.expr(e)
 					}
@@ -547,6 +558,14 @@ fn (mut app App) nested_map_init(comp CompositeLit, map_typ MapType) {
 			// Check if map value type is an array - generate array literal
 			if map_typ.val is ArrayType {
 				arr_typ := map_typ.val as ArrayType
+				mut cast_first_elt := ''
+				if arr_typ.len is InvalidExpr && arr_typ.elt is Ident {
+					v_elt := go2v_type((arr_typ.elt as Ident).name)
+					if v_elt in ['isize', 'usize', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32',
+						'u64', 'f32', 'f64'] {
+						cast_first_elt = v_elt
+					}
+				}
 				app.gen('[')
 				for i, e in inner_comp.elts {
 					if i > 0 {
@@ -571,6 +590,10 @@ fn (mut app App) nested_map_init(comp CompositeLit, map_typ MapType) {
 							app.expr(field)
 						}
 						app.gen('}')
+					} else if i == 0 && cast_first_elt != '' {
+						app.gen('${cast_first_elt}(')
+						app.expr(e)
+						app.gen(')')
 					} else {
 						app.expr(e)
 					}
@@ -585,4 +608,21 @@ fn (mut app App) nested_map_init(comp CompositeLit, map_typ MapType) {
 		app.genln('')
 	}
 	app.gen('}')
+}
+
+fn go2v_zero_literal_for_v_type(v_type string) string {
+	return match v_type {
+		'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'isize', 'usize', 'int' { '0' }
+		'f32', 'f64' { '0.0' }
+		'bool' { 'false' }
+		'rune' { '`\\0`' }
+		'string' { "''" }
+		else {
+			if v_type.len > 0 && v_type[0].is_capital() {
+				'${v_type}{}'
+			} else {
+				'0'
+			}
+		}
+	}
 }
