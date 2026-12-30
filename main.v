@@ -97,28 +97,33 @@ fn (mut app App) generate_v_code(go_file GoFile) string {
 
 	// Insert required imports that were discovered during code generation
 	if app.required_imports.len > 0 {
-		mut imports_str := ''
+		mut import_names := []string{cap: app.required_imports.len}
 		for imp, _ in app.required_imports {
 			if imp !in app.imported_modules {
-				imports_str += 'import ${imp}\n'
+				import_names << imp
 			}
 		}
-		if imports_str != '' {
+		import_names.sort()
+		if import_names.len > 0 {
+			mut imports_sb := strings.new_builder(import_names.len * 16)
+			for imp in import_names {
+				imports_sb.writeln('import ${imp}')
+			}
 			// Find the end of the module line and insert imports there
 			if idx := result.index('\n\n') {
-				result = result[..idx + 1] + imports_str + result[idx + 1..]
+				result = result[..idx + 1] + imports_sb.str() + result[idx + 1..]
 			}
 		}
 	}
 
 	// Insert pending sum type declarations before the first function
 	if app.pending_sum_types.len > 0 {
-		mut sum_types_str := ''
+		mut sum_types_sb := strings.new_builder(app.pending_sum_types.len * 40)
 		for decl in app.pending_sum_types {
-			sum_types_str += decl
+			sum_types_sb.write_string(decl)
 		}
 		if idx := result.index('\nfn ') {
-			result = result[..idx + 1] + sum_types_str + '\n' + result[idx + 1..]
+			result = result[..idx + 1] + sum_types_sb.str() + '\n' + result[idx + 1..]
 		}
 	}
 
